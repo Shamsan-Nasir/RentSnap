@@ -13,7 +13,7 @@ class ShopSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "role", "created_at"]
         read_only_fields = ["id", "role", "created_at"]
 
-    def get_role(self, obj):
+    def get_role(self, obj) -> str:
         request = self.context["request"]
 
         if obj.owner_id == request.user.pk:

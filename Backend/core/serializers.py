@@ -21,3 +21,7 @@ class DashboardSerializer(serializers.Serializer):
     outstanding_receivables = serializers.CharField(
         read_only=True
     )
+
+class HealthSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    service = serializers.CharField()

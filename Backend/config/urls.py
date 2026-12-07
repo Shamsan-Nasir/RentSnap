@@ -41,4 +41,5 @@ urlpatterns = [
     path("api/products/", include("inventory.urls")),
     path("api/customers/", include("rentals.urls")),
     path("api/rentals/", include("rentals.booking_urls")),
+    path("api/maintenance/", include("maintenance.urls")),
 ]

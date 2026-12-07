@@ -18,14 +18,31 @@ from shops.services import get_user_shop
 from .serializers import DashboardSerializer
 from .services import get_dashboard_summary
 
+from rest_framework.decorators import (
+    api_view,
+    permission_classes,
+)
+
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from drf_spectacular.utils import extend_schema
+
+from .serializers import HealthSerializer
+
+    
+@extend_schema(
+    responses={200: HealthSerializer},
+)
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def health_check(request):
     return Response({
         "status": "ok",
         "service": "RentSnap API",
-    })
-    
+    })    
+
+
 
 class DashboardView(APIView):
 
@@ -46,4 +63,5 @@ class DashboardView(APIView):
         serializer = DashboardSerializer(summary)
 
         return Response(serializer.data)
-    
+
+

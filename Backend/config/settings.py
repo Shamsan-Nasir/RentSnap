@@ -24,20 +24,26 @@ env = environ.Env(
 
 environ.Env.read_env(BASE_DIR / ".env")
 
-DEBUG = env("DEBUG")
+DEBUG = env.bool(
+    "DEBUG",
+    default=False,
+)
+ALLOWED_HOSTS = env.list(
+    "ALLOWED_HOSTS",
+    default=["localhost", "127.0.0.1"],
+)
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-igzz+gjn_)lzuran!&w80-#2dl^uyv2kn947!6#hj4bfn!z*73'
+SECRET_KEY = env('SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+ 
 
-ALLOWED_HOSTS = []
-
+ 
 
 # Application definition
 
@@ -59,7 +65,8 @@ INSTALLED_APPS = [
     'inventory',
     'payments',
     'rentals',
-    'shops'
+    'shops',
+    'maintenance'
     
 ]
 
@@ -207,4 +214,50 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "Rental inventory and booking management API",
     "VERSION": "1.0.0",
 }
+
+
+
+
+STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
+TIME_ZONE = "Asia/Dhaka"
+USE_TZ = True
+
+
+if not DEBUG:
+
+    if DB_ENGINE != "postgres":
+        raise ValueError(
+            "Production requires PostgreSQL."
+        )
+
+    SECURE_SSL_REDIRECT = True
+
+    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_HTTPONLY = True
+
+    CSRF_COOKIE_SECURE = True
+
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+
+    X_FRAME_OPTIONS = "DENY"
+
+    SECURE_HSTS_SECONDS = env.int(
+        "SECURE_HSTS_SECONDS",
+        default=0,
+    )
+
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool(
+        "SECURE_HSTS_INCLUDE_SUBDOMAINS",
+        default=False,
+    )
+
+    SECURE_HSTS_PRELOAD = False
+
+    if env.bool("TRUST_PROXY_HTTPS", default=False):
+        SECURE_PROXY_SSL_HEADER = (
+            "HTTP_X_FORWARDED_PROTO",
+            "https",
+        )
 
