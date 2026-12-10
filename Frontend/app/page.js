@@ -1,2 +1,3 @@
-import Workspace from '../components/workspace';
-export default function Page(){return <Workspace/>;}
+import { redirect } from 'next/navigation';
+export default function Home() { redirect('/dashboard'); }
+

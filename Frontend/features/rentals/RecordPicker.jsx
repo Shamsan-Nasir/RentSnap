@@ -1,0 +1,7 @@
+'use client';
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { query, unpack, money } from '../../lib/api';
+import { DataState, Pager, Search, useData } from '../../components/ui';
+export function Picker({ type, onPick, exclude = [], label }) { const [search, setSearch] = useState(''), [page, setPage] = useState(1); const state = useData(query(type + '/', { search, page, is_active: type === 'products' ? 'true' : '' })); const data = unpack(state.data); return <div className="picker border border-line rounded-[10px] p-3 flex flex-col gap-[9px] bg-canvas"><div className="font-bold text-[12px]">{label}</div><Search value={search} onChange={v => { setSearch(v); setPage(1); }} placeholder={type === 'products' ? 'Search products' : 'Search customer name or phone'}/><DataState state={state}><div className="max-h-[185px] overflow-auto flex flex-col gap-[5px]">{data.results.filter(r => !exclude.includes(r.id)).map(r => <button type="button" className="pick-row flex items-center justify-between gap-2 bg-white border border-line rounded-[8px] p-2.5 text-left" key={r.id} onClick={() => onPick(r)}><span><strong>{r.name}</strong><small>{type === 'products' ? `${r.total_quantity} owned · ${money(r.daily_rate)}/day` : r.phone}</small></span><Plus size={17}/></button>)}{!data.results.filter(r => !exclude.includes(r.id)).length && <div className="muted text-muted small">No selectable records on this page.</div>}</div><Pager data={state.data} page={page} onPage={setPage}/></DataState></div>; }
+

@@ -7,6 +7,7 @@ from django.db.models import Q,F, Sum
 from django.utils import timezone
 
 from rentals.models import Rental, RentalItem
+from maintenance.queries import get_maintenance_quantity
 
 
 def peak_committed_stock(
@@ -101,14 +102,18 @@ def peak_committed_stock(
 
 
 def minimum_required_stock(product):
+
     today = timezone.localdate()
 
-    return peak_committed_stock(
+    committed = peak_committed_stock(
         product,
         start_date=today,
         today=today,
     )
 
+    maintenance_quantity = get_maintenance_quantity(product)
+
+    return committed + maintenance_quantity
 
 def available_quantity(
     product,
@@ -124,12 +129,14 @@ def available_quantity(
         today=today,
     )
 
+    maintenance_quantity = get_maintenance_quantity(product)
+
     return max(
         0,
-        product.total_quantity - committed,
-    )
-    
-    
+        product.total_quantity
+        - committed
+        - maintenance_quantity
+    )   
 
 def physically_outstanding_by_product(shop, product_ids):
     records = (

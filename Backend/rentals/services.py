@@ -23,6 +23,7 @@ from django.db.models import (
 )
 
 from payments.models import Payment
+from maintenance.queries import get_maintenance_quantity
 
 
 
@@ -278,8 +279,10 @@ def _get_items_and_lock_products(rental):
 
 
 
+
 @transaction.atomic
 def dispatch_rental(shop, rental_id):
+
     rental = _get_locked_rental(
         shop,
         rental_id,
@@ -287,62 +290,65 @@ def dispatch_rental(shop, rental_id):
 
     if rental.status != Rental.Status.BOOKED:
         raise ValidationError({
-            "detail": (
-                "Only a BOOKED rental can be dispatched."
-            )
+            "detail": "Only a BOOKED rental can be dispatched."
         })
 
-    items, products_by_id = (
-        _get_items_and_lock_products(rental)
+    items, products_by_id = _get_items_and_lock_products(
+        rental
     )
 
     today = timezone.localdate()
 
-    if not (
-        rental.start_date <= today <= rental.end_date
-    ):
+    if not rental.start_date <= today <= rental.end_date:
         raise ValidationError({
             "detail": (
-                "Dispatch must occur within "
-                "the booked rental dates."
+                "Rental can only be dispatched "
+                "within its booked date range."
             )
         })
 
-    outstanding_by_product = (
-        physically_outstanding_by_product(
-            shop,
-            products_by_id.keys(),
-        )
+    outstanding_by_product = physically_outstanding_by_product(
+        shop,
+        products_by_id.keys(),
     )
 
     for item in items:
+
         product = products_by_id[item.product_id]
 
         if item.returned_quantity != 0:
             raise ValidationError({
                 "detail": (
-                    "Undispatched rental contains "
-                    "invalid return data."
+                    "An undispatched rental item cannot "
+                    "have returned quantities."
                 )
             })
 
-        physically_out = outstanding_by_product.get(
+        physically_outstanding = outstanding_by_product.get(
             product.pk,
             0,
         )
 
-        physically_available = max(
-            0,
-            product.total_quantity - physically_out,
+        # NEW: Calculate quantity under maintenance.
+        maintenance_quantity = get_maintenance_quantity(
+            product
         )
 
-        if item.quantity > physically_available:
+        # MODIFIED: Exclude maintenance stock.
+        physical_available = max(
+            0,
+            product.total_quantity
+            - physically_outstanding
+            - maintenance_quantity
+        )
+
+        if item.quantity > physical_available:
             raise ValidationError({
-                "items": (
-                    f"Insufficient physical stock for "
-                    f"{product.name}. "
-                    f"Required: {item.quantity}. "
-                    f"Available: {physically_available}."
+                "detail": (
+                    f"Insufficient physically available stock "
+                    f"for {product.name}. "
+                    f"Required: {item.quantity}, "
+                    f"Available: {physical_available}."
                 )
             })
 
@@ -353,7 +359,6 @@ def dispatch_rental(shop, rental_id):
     )
 
     return load_rental_details(rental)
-
 
 
 @transaction.atomic

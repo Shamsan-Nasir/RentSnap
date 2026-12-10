@@ -1,0 +1,32 @@
+'use client';
+import { useState } from 'react';
+import { CalendarDays, CheckCircle2, Truck, Undo2, Wallet, RefreshCw } from 'lucide-react';
+import { api, money, todayISO, dateLabel } from '../../lib/api';
+import { Button, ErrorBox, DataState, Modal, Status, useData, Notice } from '../../components/ui';
+import { PageFrame } from './PageFrame';
+import { ActionForm } from './RentalActionForm';
+export function RentalDetail({ id, onClose, onChange, embedded = false }) {
+    const state = useData(`rentals/${id}/`);
+    const [action, setAction] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+    async function perform(name, body) { if (busy)
+        return; setBusy(true); setError(''); try {
+        await api(`rentals/${id}/${name}/`, { method: 'POST', body });
+        setAction(null);
+        onChange();
+        state.reload();
+    }
+    catch (e) {
+        setError(e.message);
+    }
+    finally {
+        setBusy(false);
+    } }
+    const r = state.data;
+    const open = r && ['BOOKED', 'ACTIVE'].includes(r.status);
+    const canDispatch = r?.status === 'BOOKED' && todayISO() >= r.start_date && todayISO() <= r.end_date;
+    const Frame = embedded ? PageFrame : Modal;
+    return <Frame wide title={`Rental #${id}`} subtitle="Booking, physical stock and financial settlement." onClose={onClose} busy={busy}><DataState state={state}>{r && <><div className="detail-hero flex items-center mt-3 mx-0 mb-5 gap-[13px]"><span className="record-icon h-[35px] w-[35px] rounded-[9px] bg-wash text-brand grid place-items-center shrink-0 large"><CalendarDays size={26}/></span><div><h2>{r.customer_name || `Customer #${r.customer_id}`}</h2><p>{r.customer_phone} · {dateLabel(r.start_date)} – {dateLabel(r.end_date)} · {r.rental_days} days</p></div><Status value={r.status}/></div>{r.status !== 'CANCELLED' && <div className="grid grid-cols-4 gap-2 mb-5">{['Booked', 'Dispatched', 'Returned', 'Settled'].map((step, index) => { const complete = index === 0 || index === 1 && ['ACTIVE', 'COMPLETED'].includes(r.status) || index === 2 && ['ACTIVE', 'COMPLETED'].includes(r.status) && r.outstanding_quantity === 0 || index === 3 && r.status === 'COMPLETED'; return <div key={step} className="min-w-0"><div className={`h-1 rounded-full mb-2 ${complete ? 'bg-brand' : 'bg-line'}`}/><span className={`text-[11px] font-medium ${complete ? 'text-brand' : 'text-muted'}`}>{step}</span></div>; })}</div>}<div className="detail-metrics grid grid-cols-4 gap-2 max-[820px]:grid-cols-2"><div><small>Total charge</small><strong>{money(r.total_charge)}</strong></div><div><small>Collected</small><strong className="good">{money(r.total_paid)}</strong></div><div><small>Balance due</small><strong className={Number(r.outstanding_balance) > 0 ? 'due' : ''}>{money(r.outstanding_balance)}</strong></div><div><small>Physically out</small><strong>{r.outstanding_quantity} units</strong></div></div><div className="section-label font-[750] text-[14px] flex items-center gap-2 mt-[17px] mx-0 mb-[9px] justify-start">Rented products</div><div className="overflow-auto w-full mini-table border border-line rounded-[9px]"><table><thead><tr><th>Product</th><th>Qty</th><th>Dispatched</th><th>Returned</th><th>Out</th><th>Saved rate</th></tr></thead><tbody>{r.items.map(i => <tr key={i.id}><td><strong>{i.product_name || `Product #${i.product_id}`}</strong><small className="block muted text-muted">Line #{i.id}</small></td><td>{i.quantity}</td><td>{i.dispatched_quantity}</td><td>{i.returned_quantity}</td><td>{i.outstanding_quantity}</td><td>{money(i.daily_rate_snapshot)}</td></tr>)}</tbody></table></div><div className="section-label font-[750] text-[14px] flex items-center gap-2 mt-[17px] mx-0 mb-[9px] justify-start">Payment history <span className="muted text-muted">{r.payments.length} collection(s)</span></div>{r.payments.length ? <div className="payment-list border border-line rounded-[9px]">{r.payments.map(p => <div key={p.id}><span className="record-icon h-[35px] w-[35px] rounded-[9px] bg-wash text-brand grid place-items-center shrink-0"><Wallet size={17}/></span><div><strong>Payment #{p.id}</strong><small>{dateLabel(p.created_at)} · {new Date(p.created_at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit' })}</small></div><strong className="good">{money(p.amount)}</strong></div>)}</div> : <p className="muted text-muted small">No collections recorded yet.</p>}
+ {open ? <><div className="section-label font-[750] text-[14px] flex items-center gap-2 mt-[17px] mx-0 mb-[9px] justify-start">Rental actions</div><div className="flex flex-wrap gap-2 mb-3">{r.status === 'BOOKED' && <><Button disabled={!canDispatch || busy} onClick={() => { setAction('dispatch'); setError(''); }}><Truck size={17}/> Dispatch all</Button><Button variant="danger" disabled={Number(r.total_paid) > 0 || busy} onClick={() => { setAction('cancel'); setError(''); }}>Cancel booking</Button></>}{r.status === 'ACTIVE' && <><Button disabled={busy} onClick={() => { setAction('return'); setError(''); }}><Undo2 size={17}/> Record returns</Button><Button variant="secondary" disabled={!r.can_complete || busy} onClick={() => { setAction('complete'); setError(''); }}><CheckCircle2 size={17}/> Complete rental</Button></>}<Button variant="secondary" disabled={Number(r.outstanding_balance) <= 0 || busy} onClick={() => { setAction('payments'); setError(''); }}><Wallet size={17}/> Record payment</Button></div><p className="muted text-muted small">{r.status === 'BOOKED' && !canDispatch ? 'Dispatch is allowed only within booked dates. ' : ''}{r.status === 'BOOKED' && Number(r.total_paid) > 0 ? 'Paid bookings cannot be cancelled. ' : ''}{r.status === 'ACTIVE' && !r.can_complete ? 'Completion requires all units returned and zero balance. ' : ''}Payments are permanent; verify an uncertain submission before retrying.</p></> : <Notice>This rental is closed. Lifecycle and payment records are read-only.</Notice>}
+ {action && <ActionForm key={action} action={action} rental={r} busy={busy} error={error} onSubmit={body => perform(action, body)} onCancel={() => { setAction(null); setError(''); }}/>}{!action && <ErrorBox error={error}/>}<div className="dialog-actions flex justify-end gap-[9px] flex-wrap mt-3.5"><Button variant="secondary" disabled={busy} onClick={() => { setAction(null); setError(''); state.reload(); }}><RefreshCw size={16}/> Refresh details</Button><Button variant="secondary" disabled={busy} onClick={onClose}>Close</Button></div></>}</DataState></Frame>;
+}
+
