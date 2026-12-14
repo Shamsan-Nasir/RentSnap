@@ -1,0 +1,6 @@
+-r requirements.txt
+
+gunicorn
+django-cors-headers
+whitenoise
+redis

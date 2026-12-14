@@ -20,6 +20,7 @@ from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularSwaggerView,
 )
+from .healthz import healthz
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -42,4 +43,5 @@ urlpatterns = [
     path("api/customers/", include("rentals.urls")),
     path("api/rentals/", include("rentals.booking_urls")),
     path("api/maintenance/", include("maintenance.urls")),
+    path("healthz/", healthz),
 ]
