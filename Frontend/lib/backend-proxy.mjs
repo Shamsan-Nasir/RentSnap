@@ -20,6 +20,8 @@ export async function forward(request, { params }) {
         const target = new URL(`${base}/api/${route}/`);
         target.search = new URL(request.url).search;
         const headers = { Accept: 'application/json' };
+        // Only the deployment-controlled internal proxy may assert HTTPS.
+        if (process.env.DJANGO_PROXY_HTTPS === 'true') headers['X-Forwarded-Proto'] = 'https';
         const auth = request.headers.get('authorization');
         if (auth)
             headers.Authorization = auth;

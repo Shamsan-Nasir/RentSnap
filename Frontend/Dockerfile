@@ -18,6 +18,8 @@ ENV NODE_ENV=production \
 # Public browser configuration is embedded during next build.
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ARG NEXT_PUBLIC_SWAGGER_URL=/api/schema/swagger-ui/
+ENV NEXT_PUBLIC_SWAGGER_URL=${NEXT_PUBLIC_SWAGGER_URL}
 RUN mkdir -p public && npm run build
 
 # ---- Production stage ----

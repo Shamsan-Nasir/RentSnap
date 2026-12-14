@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 #     gcc g++ libpq-dev libjpeg-dev zlib1g-dev \
 #     && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 libjpeg62-turbo zlib1g curl \
+    gcc g++ libpq-dev libjpeg-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -21,7 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 PATH="/opt/venv/bin:$PATH" \
     DJANGO_SETTINGS_MODULE=config.settings APP_ENV=production
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 libjpeg62-turbo zlib1g \
+    libpq5 libjpeg62-turbo zlib1g curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 1001 django \
     && useradd --no-log-init -r -u 1001 -g django -d /app -s /usr/sbin/nologin django

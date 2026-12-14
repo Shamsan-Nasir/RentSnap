@@ -24,7 +24,7 @@ const nextConfig = {
             },
             {
                 protocol: 'https',
-                hostname: 'api.rentsnap.example.com',
+                hostname: 'rentsnap.getlogicgate.com',
                 pathname: '/media/**',
             },
         ],

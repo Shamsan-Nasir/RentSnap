@@ -1,0 +1,184 @@
+name: RentSnap production
+on:
+  workflow_dispatch:
+  push:
+    branches: [production]
+permissions:
+  contents: read
+concurrency:
+  group: rentsnap-production
+  cancel-in-progress: false
+jobs:
+  verify-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-bookworm
+        env:
+          POSTGRES_DB: rentsnap
+          POSTGRES_USER: rentsnap_user
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rentsnap_user -d rentsnap"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Backend tests on PostgreSQL
+        working-directory: Backend
+        env:
+          APP_ENV: local
+          DEBUG: "False"
+          SECRET_KEY: ci-only-not-a-production-secret
+          DB_ENGINE: postgresql
+          DB_NAME: rentsnap
+          DB_USER: rentsnap_user
+          DB_PASSWORD: ci-only-password
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          USE_REDIS: "False"
+        run: |
+          python -m pip install -r requirements.txt
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+          python manage.py migrate --noinput
+          python manage.py test
+      - name: Frontend tests
+        working-directory: Frontend
+        run: |
+          npm ci
+          npm test
+      - name: Validate deployment configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in deploy/scripts/*.sh deploy/postgres/*.sh; do bash -n "$f"; done
+          for f in backend postgres frontend; do cp "deploy/env/$f.env.example" "deploy/env/$f.env"; done
+          printf 'BACKEND_IMAGE=rentsnap-backend:%s\nFRONTEND_IMAGE=rentsnap-frontend:%s\n' "$GITHUB_SHA" "$GITHUB_SHA" > deploy/compose/image-tags.env
+          docker compose --env-file deploy/config/project.env --env-file deploy/compose/image-tags.env -f deploy/compose/docker-compose.prod.yml config --quiet
+          rm deploy/env/{backend,postgres,frontend}.env deploy/compose/image-tags.env
+          # Standalone Nginx syntax check, no host config changes.
+          mkdir -p /tmp/rs-nginx
+          printf 'events {}\nhttp { include %s/deploy/nginx/rentsnap.conf; }\n' "$PWD" >/tmp/rs-nginx/nginx.conf
+          docker run --rm -v /tmp/rs-nginx/nginx.conf:/etc/nginx/nginx.conf:ro -v "$PWD/deploy/nginx:$PWD/deploy/nginx:ro" nginx:stable-bookworm nginx -t
+      - name: Build versioned application images
+        run: |
+          docker build --platform linux/amd64 -t rentsnap-backend:$GITHUB_SHA Backend
+          docker build --platform linux/amd64 -t rentsnap-frontend:$GITHUB_SHA Frontend
+      - name: Verify actual production backend startup configuration
+        run: |
+          docker run --rm \
+            -e APP_ENV=production -e DEBUG=False \
+            -e SECRET_KEY=ci-only-0123456789abcdefghijklmnopqrstuvwxyz-0123456789 \
+            -e ALLOWED_HOSTS=rentsnap.getlogicgate.com,backend,127.0.0.1 \
+            -e DB_ENGINE=postgresql -e DB_NAME=rentsnap -e DB_USER=rentsnap_user \
+            -e DB_PASSWORD=ci-only-password -e DB_HOST=postgres \
+            -e FRONTEND_URL=https://rentsnap.getlogicgate.com -e TRUST_PROXY_HTTPS=True \
+            rentsnap-backend:$GITHUB_SHA python manage.py collectstatic --noinput
+      - name: Smoke-test built images with disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BACKEND_IMAGE=rentsnap-backend:$GITHUB_SHA FRONTEND_IMAGE=rentsnap-frontend:$GITHUB_SHA
+          export SECRET_KEY=ci-disposable-secret DB_PASSWORD=ci-docker-password
+          c(){ docker compose -f compose.local.yaml "$@"; }
+          trap 'c down -v' EXIT
+          c config --quiet
+          c up -d --wait --wait-timeout 180 postgres
+          c run --rm --no-deps -T backend python manage.py migrate --noinput
+          c up -d --wait --wait-timeout 240 backend frontend
+          for url in http://127.0.0.1:8031/healthz/ http://127.0.0.1:3031/dashboard http://127.0.0.1:3031/api/backend/health; do
+            [[ "$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "$url")" == 200 ]]
+          done
+      - name: Backend image security scan
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          image-ref: rentsnap-backend:${{ github.sha }}
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+      - name: Frontend image security scan
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          image-ref: rentsnap-frontend:${{ github.sha }}
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+      - name: Publish approved-branch images
+        if: github.ref == 'refs/heads/production' && vars.PRODUCTION_ENABLED == 'true'
+        env:
+          NS: ${{ vars.DOCKER_HUB_USERNAME }}
+          PAT: ${{ secrets.DOCKER_HUB_PAT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$NS" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
+          [[ -n "$PAT" ]]
+          printf '%s' "$PAT" | docker login -u "$NS" --password-stdin
+          for app in backend frontend; do
+            docker tag "rentsnap-$app:$GITHUB_SHA" "$NS/rentsnap-$app:$GITHUB_SHA"
+            docker push "$NS/rentsnap-$app:$GITHUB_SHA"
+          done
+          docker logout
+  deploy:
+    if: github.ref == 'refs/heads/production' && vars.PRODUCTION_ENABLED == 'true'
+    needs: verify-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Stage and deploy via SSH
+        env:
+          NS: ${{ vars.DOCKER_HUB_USERNAME }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+          HOST: ${{ vars.VPS_HOST }}
+          PORT: ${{ vars.VPS_PORT }}
+          USERNAME: ${{ vars.VPS_USER }}
+          JUMP_HOST: ${{ vars.VPS_JUMP_HOST }}
+          JUMP_PORT: ${{ vars.VPS_JUMP_PORT }}
+          JUMP_USER: ${{ vars.VPS_JUMP_USER }}
+          JUMP_KEY: ${{ secrets.VPS_JUMP_SSH_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$NS" =~ ^[a-z0-9][a-z0-9_-]*$ && "$HOST" =~ ^[a-zA-Z0-9.-]+$ && "$PORT" =~ ^[0-9]+$ && "$USERNAME" =~ ^[a-zA-Z0-9_-]+$ ]]
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/rentsnap
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/rentsnap ~/.ssh/known_hosts
+          printf 'Host rentsnap-target\n HostName %s\n Port %s\n User %s\n IdentityFile ~/.ssh/rentsnap\n IdentitiesOnly yes\n StrictHostKeyChecking yes\n BatchMode yes\n' "$HOST" "$PORT" "$USERNAME" > ~/.ssh/config
+          if [[ -n "$JUMP_HOST" ]]; then
+            [[ "$JUMP_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$JUMP_PORT" =~ ^[0-9]+$ && "$JUMP_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
+            printf '%s\n' "$JUMP_KEY" > ~/.ssh/rentsnap-jump
+            chmod 600 ~/.ssh/rentsnap-jump
+            printf ' ProxyJump rentsnap-jump\nHost rentsnap-jump\n HostName %s\n Port %s\n User %s\n IdentityFile ~/.ssh/rentsnap-jump\n IdentitiesOnly yes\n StrictHostKeyChecking yes\n BatchMode yes\n' "$JUMP_HOST" "$JUMP_PORT" "$JUMP_USER" >> ~/.ssh/config
+          fi
+          chmod 600 ~/.ssh/config
+          printf 'BACKEND_IMAGE=%s/rentsnap-backend:%s\nFRONTEND_IMAGE=%s/rentsnap-frontend:%s\n' "$NS" "$GITHUB_SHA" "$NS" "$GITHUB_SHA" > image-tags.env
+          ssh rentsnap-target "mkdir -p /opt/rentsnap/incoming/$GITHUB_SHA"
+          scp -r deploy rentsnap-target:/opt/rentsnap/incoming/$GITHUB_SHA/
+          scp image-tags.env rentsnap-target:/opt/rentsnap/incoming/$GITHUB_SHA/
+          ssh rentsnap-target "bash /opt/rentsnap/scripts/deploy.sh $GITHUB_SHA"
+      - name: External public smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in /dashboard /healthz/ /api/backend/health; do
+            [[ "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://rentsnap.getlogicgate.com$path")" == 200 ]]
+          done

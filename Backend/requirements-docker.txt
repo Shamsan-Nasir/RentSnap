@@ -1,6 +1,2 @@
 -r requirements.txt
-
-gunicorn
-django-cors-headers
-whitenoise
-redis
+gunicorn==23.0.0

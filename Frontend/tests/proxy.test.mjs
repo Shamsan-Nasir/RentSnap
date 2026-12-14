@@ -45,3 +45,25 @@ test('backend errors remain actionable and redirects are not followed',async()=>
  globalThis.fetch=async()=>{throw Error('network');};
  assert.equal((await send('maintenance')).status,502);
 });
+
+test('HTTPS proxy header is deployment-controlled, never copied from a request', async () => {
+ const previous=process.env.DJANGO_PROXY_HTTPS;
+ try {
+  delete process.env.DJANGO_PROXY_HTTPS;
+  const req=new Request('http://localhost:3000/api/backend/health',{headers:{'X-Forwarded-Proto':'https'}});
+  globalThis.fetch=async(url,options)=>{
+   assert.equal(options.headers['X-Forwarded-Proto'],undefined);
+   return response({ok:true});
+  };
+  assert.equal((await forward(req,{params:Promise.resolve({path:['health']})})).status,200);
+  process.env.DJANGO_PROXY_HTTPS='true';
+  globalThis.fetch=async(url,options)=>{
+   assert.equal(options.headers['X-Forwarded-Proto'],'https');
+   return response({ok:true});
+  };
+  assert.equal((await send('health')).status,200);
+ } finally {
+  if(previous===undefined) delete process.env.DJANGO_PROXY_HTTPS;
+  else process.env.DJANGO_PROXY_HTTPS=previous;
+ }
+});

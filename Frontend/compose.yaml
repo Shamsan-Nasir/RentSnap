@@ -4,17 +4,18 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL in .env}
+        NEXT_PUBLIC_SWAGGER_URL: ${NEXT_PUBLIC_SWAGGER_URL:-http://localhost:8000/api/schema/swagger-ui/}
     image: rentsnap-frontend:local
     ports:
       - "127.0.0.1:3000:3000"
     environment:
       NODE_ENV: production
-      NEXT_TELEMETRY_DISABLED: "1"
+      DJANGO_API_URL: ${DOCKER_DJANGO_API_URL:-http://host.docker.internal:8000}
+      DJANGO_PROXY_HTTPS: "false"
     restart: unless-stopped
     init: true
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "5", "http://127.0.0.1:3000/"]
+      test: ["CMD-SHELL", "test \"$$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/dashboard)\" = 200"]
       interval: 30s
       timeout: 10s
       retries: 3
