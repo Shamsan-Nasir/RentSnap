@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/common.sh"
-[[ "$ROOT" != "$DEPLOY_ROOT" ]] || die "Run bootstrap from transferred staging directory"
+IN_PLACE=false
 [[ $# -le 1 && ( $# == 0 || "$1" == --install-nginx ) ]] || die "Usage: bootstrap-vps.sh [--install-nginx]"
 [[ "$(id -u)" != 0 ]] || die "Run as deployment user with authorized sudo for directory creation only"
 bash "$ROOT/scripts/preflight.sh"
 # Administrator must authorize ownership of this exact project directory.
-if [[ ! -d "$DEPLOY_ROOT" ]]; then sudo install -d -m 0750 -o "$(id -u)" -g "$(id -g)" "$DEPLOY_ROOT"; fi
-[[ -w "$DEPLOY_ROOT" && ! -L "$DEPLOY_ROOT" ]] || die "Project directory not writable or is symlink"
+# The administrator has already provisioned the approved symlink and target.
+validate_deploy_root
+if [[ "$ROOT" == "$(realpath -e "$DEPLOY_ROOT")" ]]; then
+  IN_PLACE=true
+fi
 for d in config compose env scripts nginx postgres docs data backups logs releases incoming data/postgres data/media; do
   [[ ! -L "$DEPLOY_ROOT/$d" ]] || die "Unsafe symlink in project directory: $d"
 done
 mkdir -p "$DEPLOY_ROOT"/{config,compose,env,scripts,nginx,postgres,docs,data,backups,logs,releases,incoming}
 exec 9>"$DEPLOY_ROOT/deploy.lock"; flock -n 9 || die "RentSnap deployment is locked"
 chmod 700 "$DEPLOY_ROOT"/{env,backups,releases,incoming}
-for d in config compose scripts nginx postgres docs; do
-  cp -rn "$ROOT/$d/." "$DEPLOY_ROOT/$d/"
-done
-cp -n "$ROOT/README.md" "$DEPLOY_ROOT/README.md"
+if [[ "$IN_PLACE" == false ]]; then
+  for d in config compose scripts nginx postgres docs; do
+    cp -rn "$ROOT/$d/." "$DEPLOY_ROOT/$d/"
+  done
+  cp -n "$ROOT/README.md" "$DEPLOY_ROOT/README.md"
+else
+  log "Deployment files already installed; skipping copy"
+fi
 chmod 750 "$DEPLOY_ROOT"/scripts/*.sh
 chmod 755 "$DEPLOY_ROOT"/postgres/init-app-role.sh
 # Refuse partial environment state rather than silently changing a database password.

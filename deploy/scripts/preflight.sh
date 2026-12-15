@@ -28,8 +28,8 @@ for port,(service,internal) in expected.items():
  if listeners and (matches!=own or any(x.split()[3]!='127.0.0.1:'+port for x in listeners)): sys.exit(f'Port {port}: conflicting host listener')
  print(f'Port {port}: '+('existing RentSnap service' if matches else 'available'))
 PY
-if [[ -e "$DEPLOY_ROOT" ]]; then
-  [[ -d "$DEPLOY_ROOT" && ! -L "$DEPLOY_ROOT" && -w "$DEPLOY_ROOT" ]] || die "Existing project root is not writable or is a symlink"
+if [[ -e "$DEPLOY_ROOT" || -L "$DEPLOY_ROOT" ]]; then
+  validate_deploy_root
 fi
 getent ahosts "$DOMAIN" || log "DNS not resolved yet; complete before SSL"
 log "Preflight complete. Administrator must inspect sudo nginx -T for duplicate server_name and verify memory/disk capacity."

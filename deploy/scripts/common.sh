@@ -22,7 +22,20 @@ load_project(){
 }
 load_project
 compose(){ env -u BACKEND_IMAGE -u FRONTEND_IMAGE docker compose --project-name rentsnap --env-file "$ROOT/config/project.env" --env-file "${TAGS_FILE:-$ROOT/compose/image-tags.env}" -f "$ROOT/compose/docker-compose.prod.yml" "$@"; }
-require_live(){ [[ "$ROOT" == "$DEPLOY_ROOT" ]] || die "Run installed scripts under $DEPLOY_ROOT"; }
+validate_deploy_root() {
+    [[ -d "$DEPLOY_ROOT" && -w "$DEPLOY_ROOT" ]] \
+        || die "Project root missing or not writable"
+
+    [[ "$(realpath -e "$DEPLOY_ROOT")" == "/srv/rentsnap/project" ]] \
+        || die "Unexpected physical deployment directory"
+}
+
+require_live() {
+    validate_deploy_root
+
+    [[ "$(realpath -e "$ROOT")" == "$(realpath -e "$DEPLOY_ROOT")" ]] \
+        || die "Run installed scripts under $DEPLOY_ROOT"
+}
 lock(){ exec 9>"$ROOT/deploy.lock"; flock -n 9 || die "Another RentSnap operation is active"; }
 validate_tags(){
   local f="$1"
