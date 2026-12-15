@@ -172,8 +172,8 @@ jobs:
           chmod 600 ~/.ssh/config
           printf 'BACKEND_IMAGE=%s/rentsnap-backend:%s\nFRONTEND_IMAGE=%s/rentsnap-frontend:%s\n' "$NS" "$GITHUB_SHA" "$NS" "$GITHUB_SHA" > image-tags.env
           ssh rentsnap-target "mkdir -p /opt/rentsnap/incoming/$GITHUB_SHA"
-          scp -r deploy rentsnap-target:/opt/rentsnap/incoming/$GITHUB_SHA/
-          scp image-tags.env rentsnap-target:/opt/rentsnap/incoming/$GITHUB_SHA/
+          scp -O -r deploy rentsnap-target:/opt/rentsnap/incoming/$GITHUB_SHA/
+          scp -O image-tags.env rentsnap-target:/opt/rentsnap/incoming/$GITHUB_SHA/
           ssh rentsnap-target "bash /opt/rentsnap/scripts/deploy.sh $GITHUB_SHA"
       - name: External public smoke test
         shell: bash
