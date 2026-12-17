@@ -1,4 +1,5 @@
 # ---- Base stage ----
+
 FROM node:22-alpine AS base
 WORKDIR /app
 
@@ -24,9 +25,15 @@ RUN mkdir -p public && npm run build
 
 # ---- Production stage ----
 FROM base AS production
+
 RUN apk add --no-cache libc6-compat curl && \
     addgroup -S -g 1001 nodejs && \
     adduser -S -D -H -u 1001 -G nodejs nextjs
+
+# Remove unnecessary package managers from production.
+RUN rm -rf /usr/local/lib/node_modules/npm \
+    /usr/local/bin/npm \
+    /usr/local/bin/npx
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
