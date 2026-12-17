@@ -26,7 +26,8 @@ RUN mkdir -p public && npm run build
 # ---- Production stage ----
 FROM base AS production
 
-RUN apk add --no-cache libc6-compat curl && \
+RUN apk upgrade --no-cache && \
+    apk add --no-cache libc6-compat curl && \
     addgroup -S -g 1001 nodejs && \
     adduser -S -D -H -u 1001 -G nodejs nextjs
 
